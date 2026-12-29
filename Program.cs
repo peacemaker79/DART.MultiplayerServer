@@ -2,7 +2,6 @@ using System.Text;
 using DART.Multiplayer.Server;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Authentication.PolicyScheme;
 using Microsoft.IdentityModel.Tokens;
 
 var registryFile = Environment.GetEnvironmentVariable("DART_BOARD_REGISTRY")
