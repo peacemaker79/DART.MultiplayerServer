@@ -1,0 +1,63 @@
+<?php
+//DB https://www.se7ensins.com/forums/threads/creating-a-register-login-activation-c-php-sql.994890/
+mysqli_report(MYSQLI_REPORT_OFF);
+/* @ is used to suppress warnings */
+$conn= new mysqli("rdbms.strato.de", "dbu65376", "2p_e2mfPLGWb_-5", "dbs5507270");
+
+$date = new DateTime();
+$date = date_format($date, 'Y-m-d H:i:s');
+//Link Info
+
+$user_name = $_POST['user_name'];
+$user_pass = $_POST['user_pass'];
+$user_id = "";
+
+$activation_link = '';
+//Connecting
+//$active = "SELECT * FROM accounts WHERE user_email='$user_email';";
+
+//$select = mysqli_query($conn, "SELECT user_pass FROM accounts WHERE user_name = '".$user_name."'");
+
+
+
+
+
+$select = mysqli_query($conn, "SELECT user_pass, user_id FROM accounts WHERE user_name = '".$user_name."'");
+if(!mysqli_num_rows($select)) {
+    exit('ERROR:1002');
+}
+
+if(mysqli_num_rows($select)) 
+{
+	$row = mysqli_fetch_assoc($select);
+	//echo $row["user_pass"];
+
+	$hash = $row["user_pass"];
+	$user_id = $row["user_id"];
+
+	if (password_verify($user_pass, $hash)) {
+    echo "LOGINOK:" . $user_id;
+	} else {
+    echo "LOGINWRONG";
+}
+
+    if (strcmp($user_pass, $hash) !== 0)
+	{
+		//echo "LOGINWRONG";
+	}
+	else
+	{
+		//echo "LOGINOK:" . $user_id;
+		
+	}
+
+
+}
+	else
+	{
+	echo "ERROR:1005";
+	}
+  
+mysqli_close($conn);
+//the actual work
+?>
