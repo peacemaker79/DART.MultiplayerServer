@@ -8,14 +8,12 @@ namespace DART.Multiplayer.Server;
 [Authorize]
 public sealed class GameHub : Hub
 {
-    readonly RoomProofService roomProofService;
     readonly BoardRegistry registry;
     readonly MatchStore store;
-    public GameHub(BoardRegistry registry, MatchStore store, RoomProofService roomProofService)
+    public GameHub(BoardRegistry registry, MatchStore store)
     {
         this.registry = registry;
         this.store = store;
-        this.roomProofService = roomProofService;
     }
 
     string Actor => Context.User!.FindFirst(ClaimTypes.NameIdentifier)!.Value;
@@ -29,37 +27,6 @@ public sealed class GameHub : Hub
     public List<RoomSummary> ListRooms() => store.ListRooms();
 
     public List<BoardOnlineStatus> ListBoardStatuses() => store.ListBoardStatuses(registry.Boards);
-
-public StreamingAuthorization GetStreamingAuthorization(
-    string roomId)
-{
-    // Bestehende Board-Authentifizierung verwenden
-    var board = Board();
-
-    // Tatsächliche Raumzugehörigkeit überprüfen
-    bool authorized = store.IsActiveRoomMember(
-        roomId,
-        board.Id);
-
-    if (!authorized)
-    {
-        throw new HubException(
-            "streaming_not_authorized");
-    }
-
-    // Signierten RoomProof erzeugen
-    string proof = roomProofService.GenerateProof(
-        roomId,
-        board.Id);
-
-    return new StreamingAuthorization
-    {
-        RoomId = roomId,
-        BoardId = board.Id,
-        RoomProof = proof,
-        ExpiresIn = 120
-    };
-}
 
     public async Task<BoardOnlineStatus> SetBoardStatus(string status)
     {
