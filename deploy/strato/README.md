@@ -30,12 +30,17 @@ Das Skript fragt beim ersten Mal nach einem neuen Passwort. Melde dich auf der S
 Die Seite prüft Datenbank und HTTPS und benötigt keine neue öffentliche Portweiterleitung. Die bestehende HTTPS-Config wird gesichert; bei einem Fehler der neuen Nginx-Einbindung wird diese zurückgesetzt.
 
 ## 2. Kameras
-Öffne ein laufendes Match und schalte je Spieler „Spielerkamera“ oder „Boardkamera“ ein. Beide lassen sich parallel anzeigen. Die Pfade übernimmt der Viewer aus dem gespeicherten Matchstatus (playerCam / boardCam). Die Pfade werden beim Registrieren der Boards festgelegt und müssen exakt den in MediaMTX veröffentlichten Streamnamen entsprechen.
+Öffne ein laufendes Match und schalte je Spieler „Spielerkamera“ oder „Boardkamera“ ein. Beide lassen sich parallel anzeigen. Die Pfade erzeugt der Viewer aus der Room-ID und der Board-ID des laufenden Matches. **`_01` ist die Spielerkamera, `_02` die Boardkamera.** Die bisherigen statischen `playerCam`-/`boardCam`-Einträge der Board-Registry werden dafür nicht mehr verwendet.
 
 Beispiel:
-- Dart-ID: dart1
-- Spielerkamera: dart1_player
-- Boardkamera: dart1_board
+- Room-ID: vollständige Room-ID aus dem Match
+- Board-ID: `GT4J7TX2`
+- Spielerkamera: `room_<RoomId>_GT4J7TX2_01`
+- Boardkamera: `room_<RoomId>_GT4J7TX2_02`
+
+Beispiel mit einer vollständigen Room-ID:
+- `room_11111111111111111111111111111111_GT4J7TX2_01`
+- `room_11111111111111111111111111111111_GT4J7TX2_02`
 
 Die Viewer-Videos laufen über HTTPS und einen eingeschränkten lokalen WebRTC/WHEP-Proxy. Der Proxy erlaubt nur die Wiedergabe von Kameras, die zu einem als laufend gespeicherten Match gehören. Er erlaubt kein WHIP-Publishing und reicht weder Zuschauerpasswort noch Board-API-Key weiter. Die Daten werden nicht transcodiert, der Browser verbindet sich per WebRTC mit MediaMTX. Der vorhandene UDP/ICE-Port 8189 muss erreichbar sein. Der HTTPS-Proxy allein garantiert keine ICE-Erreichbarkeit, abhängig vom Zuschauernetz kann TURN nötig sein.
 
