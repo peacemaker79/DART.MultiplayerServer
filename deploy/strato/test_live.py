@@ -28,7 +28,7 @@ class StubMedia(BaseHTTPRequestHandler):
     def do_POST(self):
         self.server.received.append((self.command,self.path,dict(self.headers)))
         self.rfile.read(int(self.headers["Content-Length"]))
-        self.response(201,b"v=0\r\n",(("Content-Type","application/sdp"),("Location",self.path.split("/")[1]+"/whep/abc-123"),("ETag","*")))
+        self.response(201,b"v=0\r\n",(("Content-Type","application/sdp"),("Location","/"+self.path.split("/")[1]+"/whep/abc-123"),("ETag","*")))
     def do_PATCH(self):
         self.rfile.read(int(self.headers["Content-Length"]))
         self.response(204)
