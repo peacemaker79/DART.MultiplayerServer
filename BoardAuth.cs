@@ -88,9 +88,12 @@ public sealed class BoardAuthHandler : AuthenticationHandler<AuthenticationSchem
         if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(AuthenticateResult.NoResult());
         var principal = registry.Authenticate(header.Substring(7));
-        return Task.FromResult(principal is null
-            ? AuthenticateResult.Fail("Invalid token.")
-            : AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name)));
+        // Keep the existing read-only monitor token. Board connections must
+        // authenticate through /auth/board-login and receive an account JWT.
+        if (principal is null || !principal.IsInRole("reader"))
+            return Task.FromResult(AuthenticateResult.Fail("Account login required."));
+        return Task.FromResult(AuthenticateResult.Success(
+            new AuthenticationTicket(principal, Scheme.Name)));
     }
 }
 
