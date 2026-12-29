@@ -28,7 +28,7 @@ class StubMedia(BaseHTTPRequestHandler):
     def do_POST(self):
         self.server.received.append((self.command,self.path,dict(self.headers)))
         self.rfile.read(int(self.headers["Content-Length"]))
-        self.response(201,b"v=0\r\n",(("Content-Type","application/sdp"),("Location","/cam1/whep/abc-123"),("ETag","*")))
+        self.response(201,b"v=0\r\n",(("Content-Type","application/sdp"),("Location",self.path.split("/")[1]+"/whep/abc-123"),("ETag","*")))
     def do_PATCH(self):
         self.rfile.read(int(self.headers["Content-Length"]))
         self.response(204)
@@ -66,6 +66,8 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(121,m["players"][0]["remaining"])
         self.assertEqual(5,m["roundNumber"])
         self.assertEqual(60,m["lastDart"]["score"])
+        self.assertEqual(live.camera_name(ROOM,"dart1",1),m["players"][0]["playerCam"])
+        self.assertEqual(live.camera_name(ROOM,"dart1",2),m["players"][0]["boardCam"])
         self.assertIsNone(data["matches"][1]["players"][0]["playerCam"])
         dumped=json.dumps(data)
         for secret in ("SECRET-ROOM-CODE","SECRET-COMMAND","SECRET-UNDO",SECRET):
@@ -81,17 +83,19 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(101,updated["players"][0]["remaining"])
         self.assertIsNone(updated["roundNumber"])
     def test_camera_whitelist(self):
-        self.assertEqual((ROOM,"cam1",""),live.camera_route(self.db,f"{live.BASE}/camera/{ROOM}/cam1/","GET"))
-        for room,cam,tail,method in [(LOBBY,"cam1","","GET"),(COMPLETE,"cam1","","GET"),
-              (ROOM,"unrelated","","GET"),(ROOM,"cam1","whip","POST"),(ROOM,"cam1","publish","GET"),
-              (ROOM,"cam1","whep","GET"),(ROOM,"cam1","whep","DELETE"),(ROOM,"cam1","../reader.js","GET")]:
-            with self.assertRaises(live.Rejected):live.camera_route(self.db,f"{live.BASE}/camera/{room}/{cam}/{tail}",method)
+        cam=live.camera_name(ROOM,"dart1",1)
+        self.assertEqual((ROOM,cam,""),live.camera_route(self.db,f"{live.BASE}/camera/{ROOM}/{cam}/","GET"))
+        for room,badcam,tail,method in [(LOBBY,cam,"","GET"),(COMPLETE,cam,"","GET"),
+              (ROOM,"unrelated","","GET"),(ROOM,cam,"whip","POST"),(ROOM,cam,"publish","GET"),
+              (ROOM,cam,"whep","GET"),(ROOM,cam,"whep","DELETE"),(ROOM,cam,"../reader.js","GET")]:
+            with self.assertRaises(live.Rejected):live.camera_route(self.db,f"{live.BASE}/camera/{room}/{badcam}/{tail}",method)
         self.c.execute("UPDATE matches SET status='aborted' WHERE id=?",(ROOM,))
         self.c.commit()
-        self.assertFalse(live.allowed_camera(self.db,ROOM,"cam1"))
+        self.assertFalse(live.allowed_camera(self.db,ROOM,cam))
     def test_rewrite_location(self):
-        self.assertEqual(f"{live.BASE}/camera/{ROOM}/cam1/whep/abc-123",live.rewrite_location("/cam1/whep/abc-123",ROOM,"cam1"))
-        for bad in ("/other/whep/abc","/cam1/whip/abc","/cam1/whep/../x"):
+        cam=live.camera_name(ROOM,"dart1",1)
+        self.assertEqual(f"{live.BASE}/camera/{ROOM}/{cam}/whep/abc-123",live.rewrite_location(f"/{cam}/whep/abc-123",ROOM,cam))
+        for bad in ("/other/whep/abc",f"/{cam}/whip/abc",f"/{cam}/whep/../x"):
             with self.assertRaises(live.Rejected):live.rewrite_location(bad,ROOM,"cam1")
     def test_read_only(self):
         with live.connect(self.db) as c:
@@ -120,7 +124,8 @@ class LiveTests(unittest.TestCase):
             st,body,_=call(live.BASE+"/api/matches")
             self.assertEqual(200,st)
             self.assertEqual(2,len(json.loads(body)["matches"]))
-            cam=live.BASE+f"/camera/{ROOM}/cam1/"
+            stream=live.camera_name(ROOM,"dart1",1)
+            cam=live.BASE+f"/camera/{ROOM}/{stream}/"
             self.assertEqual(403,call(cam,auth=False)[0])
             st,body,h=call(cam,headers={"Authorization":"Basic secret","Cookie":"secret"})
             self.assertEqual(200,st)
