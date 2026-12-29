@@ -21,9 +21,10 @@ ROOT=Path(__file__).resolve().parent
 MAX_BODY=262144
 MAX_RESPONSE=2*1024*1024
 ID=r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+STREAM=r"[A-Za-z0-9][A-Za-z0-9_-]{0,159}"
 ROOM=r"[0-9a-f]{32}"
 SESSION=r"[A-Za-z0-9_-]{1,128}"
-CAM=re.compile(rf"^{BASE}/camera/({ROOM})/({ID})/(|reader\.js|whep|whep/{SESSION})$")
+CAM=re.compile(rf"^{BASE}/camera/({ROOM})/({STREAM})/(|reader\.js|whep|whep/{SESSION})$")
 ID_RE=re.compile(rf"^{ID}$")
 ROOM_RE=re.compile(rf"^{ROOM}$")
 
@@ -35,6 +36,12 @@ class Rejected(Exception):
 
 def valid_id(value):
     return value if isinstance(value,str) and ID_RE.fullmatch(value) else None
+
+def camera_name(room,board_id,index):
+    """Match-scoped MediaMTX path: room_<roomId>_<boardId>_01/_02."""
+    if not ROOM_RE.fullmatch(room) or not valid_id(board_id) or index not in (1,2):
+        raise ValueError("invalid_camera_identity")
+    return f"room_{room}_{board_id}_{index:02d}"
 
 def number(value,default=0,limit=1_000_000):
     return value if type(value) is int and 0<=value<=limit else default
@@ -76,8 +83,8 @@ def sanitize(row):
                         "legsWon":number(p.get("legsWon"),0,9),
                         "dartsThrown":number(p.get("dartsThrown")),
                         "dartsInLeg":number(p.get("dartsInLeg")),
-                        "playerCam":valid_id(p.get("playerCam")) if status=="running" else None,
-                        "boardCam":valid_id(p.get("boardCam")) if status=="running" else None})
+                        "playerCam":camera_name(room,bid,1) if status=="running" else None,
+                        "boardCam":camera_name(room,bid,2) if status=="running" else None})
     updated=short(raw.get("updatedAtUtc"),48)
     return {"roomId":room,"status":status,"version":number(version,0,2**53-1),
             "gameTypeId":"zeroone_501","startScore":number(raw.get("startScore"),501,501),
