@@ -1,0 +1,24 @@
+[Unit]
+Description=DART live match spectator (read-only)
+After=network.target dart-multiplayer.service
+
+[Service]
+Type=simple
+User=dartmulti
+Group=dartmulti
+WorkingDirectory=/opt/dart-live-viewer
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/dart-live-viewer/live.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=/var/lib/dart-multiplayer
+RestrictAddressFamilies=AF_UNIX AF_INET
+TasksMax=128
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
