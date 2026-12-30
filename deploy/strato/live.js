@@ -11,7 +11,7 @@ function renderRooms(){
   const wrap=$("rooms"), running=games.filter(x=>x.status==="running"&&x.isPublic===true).length;
   setText($("count"),running+" öffentliche Spiele laufen");
   // Preserve focused selection and avoid replacing identical list nodes every poll.
-  const signature=JSON.stringify(games.map(g=>[g.roomId,g.players.map(p=>p.name),g.firstToLegs,selected===g.roomId]));
+  const signature=JSON.stringify(games.map(g=>[g.roomId,g.status,g.isPublic,g.players.map(p=>p.name),g.firstToLegs,selected===g.roomId]));
   if(wrap.dataset.signature===signature)return;wrap.dataset.signature=signature;
   wrap.replaceChildren();
   games.forEach(m=>{
@@ -135,11 +135,15 @@ $("spectatorLogin").addEventListener("submit",async event=>{
     });
     const data=await response.json().catch(()=>({}));
     if(!response.ok||data.success!==true)throw new Error("Zugangsdaten ungültig oder Zuschauerzugriff nicht freigegeben.");
-    privateRoomCode=roomCode;selected=null;privateMatch=null;
+    privateRoomCode=roomCode;privateMatch=null;
     $("ndePassword").value="";$("matchPassword").value="";
     setText(message,"Zugang bestätigt. Spiel wird geladen …");
-    await refresh();
+    const lookup=await fetch(base+"/api/matches?roomCode="+encodeURIComponent(roomCode),{cache:"no-store",credentials:"same-origin"});
+    if(!lookup.ok)throw new Error("Spielstand konnte nicht geladen werden.");
+    const lookupData=await lookup.json();
+    privateMatch=Array.isArray(lookupData.matches)?lookupData.matches.find(g=>g.isPublic!==true)||null:null;
     if(!privateMatch)throw new Error("Das Match ist nicht mehr verfügbar oder der Zugriff ist abgelaufen.");
+    games=games.filter(g=>g.roomId!==privateMatch.roomId);games.push(privateMatch);
     selected=privateMatch.roomId;renderRooms();renderGame();
     setText(message,"Privates Spiel geöffnet.");
   }catch(error){setText(message,error.message||"Anmeldung fehlgeschlagen.");}
