@@ -5,10 +5,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MAIN=/etc/nginx/snippets/dart-multiplayer.conf
 INCLUDE='include /etc/nginx/snippets/dart-live-location.conf;'
 DOMAIN=status.nextdartexperience.com
-PW=/etc/nginx/dart-live.htpasswd
+JWT_KEY=/etc/dart-live/spectator-jwt.key
 DB=/var/lib/dart-multiplayer/matches.db
 umask 027
-for c in python3 nginx curl systemctl; do command -v "$c" >/dev/null; done
+for c in python3 nginx curl systemctl stat; do command -v "$c" >/dev/null; done
 id dartmulti >/dev/null
 getent group www-data >/dev/null
 [[ -f "$MAIN" && ! -L "$MAIN" ]] || { echo "Multiplayer-Nginx-Snippet fehlt."; exit 1; }
@@ -25,18 +25,13 @@ from pathlib import Path
 with sqlite3.connect(Path(sys.argv[1]).as_uri()+"?mode=ro",uri=True) as c:
     c.execute("SELECT id,status,version,state_json FROM matches LIMIT 1").fetchall()
 PY
-if ! command -v htpasswd >/dev/null; then
-  apt-get update
-  apt-get install -y apache2-utils
-fi
-if [[ ! -f "$PW" ]]; then
-  echo "Ein eigenes Passwort für Zuschauer (Benutzer dartviewer) festlegen."
-  htpasswd -cB "$PW" dartviewer
-else
-  echo "Vorhandenes Zuschauerpasswort bleibt erhalten."
-fi
-chown root:www-data "$PW";chmod 0640 "$PW"
 install -d -o root -g dartmulti -m 0750 /etc/dart-live
+[[ -f "$JWT_KEY" && ! -L "$JWT_KEY" && "$(stat -c %s "$JWT_KEY")" -ge 32 ]] || {
+  echo "Es fehlt $JWT_KEY. Dort muss derselbe NDE_JWT_SIGNING_KEY wie beim dart-multiplayer.service sicher hinterlegt sein."
+  echo "Den Schlüssel nicht in GitHub oder Chat eintragen. Danach Rechte auf root:dartmulti 0640 setzen."
+  exit 1
+}
+chown root:dartmulti "$JWT_KEY";chmod 0640 "$JWT_KEY"
 install -d -o root -g root -m 0755 /opt/dart-live-viewer
 install -m 0644 -o root -g root "$HERE/live.py" "$HERE/live.html" "$HERE/live.js" /opt/dart-live-viewer/
 python3 - <<'PY'
@@ -104,18 +99,17 @@ nginx -t
 systemctl reload nginx
 ok=0
 for _ in $(seq 1 12); do
-    headers="$(curl -sS --max-time 5 --resolve "$DOMAIN:443:127.0.0.1" -D - -o /dev/null "https://$DOMAIN/multiplayer/live" || true)"
-    if grep -Eq '^HTTP/[^ ]+ 401' <<<"$headers" && grep -iq 'www-authenticate: Basic realm="DART Live Zuschauer"' <<<"$headers"; then ok=1;break;fi
+    code="$(curl -sS --max-time 5 --resolve "$DOMAIN:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$DOMAIN/multiplayer/live" || true)"
+    if [[ "$code" == 200 ]]; then ok=1;break;fi
     sleep 1
 done
-[[ "$ok" == 1 ]] || { echo "HTTPS-Live-Anmeldung nicht gefunden.";exit 1; }
-for endpoint in /api/matches /camera/00000000000000000000000000000001/test/; do
-    headers="$(curl -sS --max-time 5 --resolve "$DOMAIN:443:127.0.0.1" -D - -o /dev/null "https://$DOMAIN/multiplayer/live$endpoint")"
-    grep -Eq '^HTTP/[^ ]+ 401' <<<"$headers"
-    grep -iq 'www-authenticate: Basic realm="DART Live Zuschauer"' <<<"$headers"
-done
+[[ "$ok" == 1 ]] || { echo "Öffentliche Live-Seite über HTTPS nicht erreichbar.";exit 1; }
+api_code="$(curl -sS --max-time 5 --resolve "$DOMAIN:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$DOMAIN/multiplayer/live/api/matches")"
+[[ "$api_code" == 200 ]] || { echo "Öffentliche Match-API nicht erreichbar.";exit 1; }
 added=0
 echo "Fertig: https://$DOMAIN/multiplayer/live"
-echo "Benutzer: dartviewer (oder bestehende Zuschauer-Zugangsdaten)"
-echo "Backend und HTTPS-Anmeldung geprüft. Multiplayer und MediaMTX wurden nicht neu gestartet."
+echo "Öffentliche Matches sind ohne globales Passwort sichtbar."
+echo "Private Matches benötigen Match-Passwort und ggf. NDE-Konto."
+echo "HTTPS-Seite und öffentliche Match-API geprüft. Private Anmeldung muss mit einem echten privaten Testmatch geprüft werden."
+echo "Multiplayer und MediaMTX wurden nicht neu gestartet."
 echo "Achtung: Direkten MediaMTX-HTTP-Port 8889 bei Bedarf auf Loopback beschränken (README)."
