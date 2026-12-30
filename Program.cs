@@ -85,6 +85,7 @@ app.MapGet("/public/live/matches", (MatchStore store) =>
     {
         roomId = match.RoomId,
         roomCode = match.RoomCode,
+        isPublic = true,
         status = match.Status,
         version = match.Version,
         startScore = match.StartScore,
