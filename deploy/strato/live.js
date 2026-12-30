@@ -1,6 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const base="/multiplayer/live";
+  const cameraBase="/multiplayer/cameras/view";
 let games=[], selected=null, cards=new Map(), rendered=null, loading=false;
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 const dartLabel=d=>d.segment===0?"MISS":d.segment===25?(d.multiplier===2?"DB":"SB"):(["","S","D","T"][d.multiplier]+d.segment);
@@ -23,13 +24,13 @@ function renderRooms(){
   });
 }
 function cameraToggle(c,kind,button){
-  const path=c.player[kind],room=c.matchId;
+  const path=c.player[kind];
   if(!path)return;
   const active=c.feeds.get(kind);
   if(active){active.remove();c.feeds.delete(kind);button.setAttribute("aria-pressed","false");return;}
   const wrapper=el("div","feed"),frame=el("iframe");frame.title=c.player.name+" – "+(kind==="playerCam"?"Spielerkamera":"Boardkamera");
   frame.allow="autoplay; fullscreen";frame.allowFullscreen=true;
-  frame.src=base+"/camera/"+encodeURIComponent(room)+"/"+encodeURIComponent(path)+"/?autoplay=true&muted=true&controls=true&playsInline=true";
+  frame.src=cameraBase+"/"+encodeURIComponent(path)+"/?autoplay=true&muted=true&controls=true&playsInline=true";
   wrapper.append(frame,el("p","",kind==="playerCam"?"Spielerkamera":"Boardkamera"));
   c.feedArea.appendChild(wrapper);c.feeds.set(kind,wrapper);button.setAttribute("aria-pressed","true");
 }
