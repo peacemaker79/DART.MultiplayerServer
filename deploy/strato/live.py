@@ -26,7 +26,7 @@ MAX_RESPONSE=2*1024*1024
 ID=r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
 ROOM=r"[0-9a-f]{32}"
 SESSION=r"[A-Za-z0-9_-]{1,128}"
-CAM=re.compile(rf"^{BASE}/camera/({ROOM})/({ID})/(01|02)/(|reader\\.js|whep|whep/{SESSION})$")
+CAM=re.compile(rf"^{BASE}/camera/({ROOM})/({ID})/(01|02)/(|reader\.js|whep|whep/{SESSION})$")
 ID_RE=re.compile(rf"^{ID}$")
 ROOM_RE=re.compile(rf"^{ROOM}$")
 
