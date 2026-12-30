@@ -5,7 +5,7 @@ const base="/multiplayer/live";
 let games=[], selected=null, cards=new Map(), rendered=null, loading=false, privateRoomCode=null, privateMatch=null;
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 const dartLabel=d=>d.segment===0?"MISS":d.segment===25?(d.multiplier===2?"DB":"SB"):(["","S","D","T"][d.multiplier]+d.segment);
-function statusText(m){return m.status==="running"?"Laufend":"Lobby";}
+function statusText(m){return m.status==="running"?"Laufend":m.status==="completed"?"Beendet":"Lobby";}
 function setText(node,text){if(node.textContent!==String(text))node.textContent=text;}
 function renderRooms(){
   const wrap=$("rooms"), running=games.filter(x=>x.status==="running"&&x.isPublic===true).length;
