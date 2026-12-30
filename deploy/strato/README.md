@@ -30,31 +30,26 @@ Das Skript fragt beim ersten Mal nach einem neuen Passwort. Melde dich auf der S
 Die Seite prüft Datenbank und HTTPS und benötigt keine neue öffentliche Portweiterleitung. Die bestehende HTTPS-Config wird gesichert; bei einem Fehler der neuen Nginx-Einbindung wird diese zurückgesetzt.
 
 ## 2. Kameras
-Öffne ein laufendes Match und schalte je Spieler „Spielerkamera“ oder „Boardkamera“ ein. Beide lassen sich parallel anzeigen. Die Pfade erzeugt der Viewer aus der Room-ID und der Board-ID des laufenden Matches. **`_01` ist die Spielerkamera, `_02` die Boardkamera.** Die bisherigen statischen `playerCam`-/`boardCam`-Einträge der Board-Registry werden dafür nicht mehr verwendet.
+Öffne ein laufendes Match und schalte je Spieler „Spielerkamera“ oder „Boardkamera“ ein. Beide lassen sich parallel anzeigen. Die MediaMTX-Pfade werden aus dem RoomCode und der Board-ID des laufenden Matches gebildet. **`_01` ist die Spielerkamera, `_02` die Boardkamera.** Die bisherigen statischen `playerCam`-/`boardCam`-Einträge der Board-Registry werden dafür nicht mehr verwendet.
 
 Beispiel:
-- Room-ID: vollständige Room-ID aus dem Match
+- RoomCode: `A1B2C3D4`
 - Board-ID: `GT4J7TX2`
-- Spielerkamera: `room_<RoomId>_GT4J7TX2_01`
-- Boardkamera: `room_<RoomId>_GT4J7TX2_02`
+- Spielerkamera: `room_A1B2C3D4_GT4J7TX2_01`
+- Boardkamera: `room_A1B2C3D4_GT4J7TX2_02`
 
-Beispiel mit einer vollständigen Room-ID:
-- `room_11111111111111111111111111111111_GT4J7TX2_01`
-- `room_11111111111111111111111111111111_GT4J7TX2_02`
+Die öffentliche PHP-Seite übergibt Room-ID, Board-ID und Kamera-Suffix an den HTTPS-Proxy. Der Proxy prüft anhand der SQLite-Matchdaten, ob das Match noch läuft, öffentlich ist und das Board dazugehört. Erst dann bildet er intern den MediaMTX-Pfad. Er erlaubt kein WHIP-Publishing und reicht weder Zuschauerpasswort noch Board-API-Key weiter. Die Daten werden nicht transcodiert; der Browser verbindet sich per WebRTC mit MediaMTX. Der vorhandene UDP/ICE-Port 8189 muss erreichbar sein. Abhängig vom Zuschauernetz kann TURN nötig sein.
 
-Die Viewer-Videos laufen über HTTPS und einen eingeschränkten lokalen WebRTC/WHEP-Proxy. Der Proxy erlaubt nur die Wiedergabe von Kameras, die zu einem als laufend gespeicherten Match gehören. Er erlaubt kein WHIP-Publishing und reicht weder Zuschauerpasswort noch Board-API-Key weiter. Die Daten werden nicht transcodiert, der Browser verbindet sich per WebRTC mit MediaMTX. Der vorhandene UDP/ICE-Port 8189 muss erreichbar sein. Der HTTPS-Proxy allein garantiert keine ICE-Erreichbarkeit, abhängig vom Zuschauernetz kann TURN nötig sein.
-
-MediaMTX muss das Lesen der betreffenden Pfade durch die lokale Verbindung erlauben. Beispiel eines **zusätzlichen Eintrags in der bestehenden Liste authInternalUsers** (keinen zweiten YAML-Hauptabschnitt anlegen; vorhandene Publish-Einträge nicht löschen):
+MediaMTX muss dem lokalen Proxy-Lesezugriff auf genau diese Pfade erlauben. Ergänze in der bestehenden Liste `authInternalUsers` beim bereits vorhandenen lokalen `user: any`-Eintrag (keinen zweiten YAML-Hauptabschnitt anlegen; vorhandene Publish-Einträge nicht löschen):
 ```yaml
   - user: any
+    pass:
     ips: ["127.0.0.1"]
     permissions:
       - action: read
-        path: dart1_player
-      - action: read
-        path: dart1_board
+        path: "~^room_[A-Fa-f0-9]{8}_[A-Za-z0-9][A-Za-z0-9_-]{0,63}_(01|02)$"
 ```
-Weitere Pfade entsprechend ergänzen. Nicht pauschal Publish- oder API-Rechte vergeben. Die konfigurierten Streaming-Pfade und aktiven FFmpeg-Publisher werden durch die Zuschauerinstallation nicht angelegt.
+Das ist eine pfadbegrenzte Regex-Freigabe; keine Publish-, API- oder sonstigen Rechte hinzufügen. MediaMTX unterstützt Regex-Pfade mit einem vorangestellten `~`. <https://mediamtx.org/docs/features/authentication> Die konfigurierten Streaming-Pfade und aktiven FFmpeg-Publisher werden durch die Viewer-Installation nicht angelegt.
 
 **Sicherheit:** Die neue Seite, Spielstand-API und Kamera-Proxy sind passwortgeschützt. Wenn dein früherer direkter MediaMTX-HTTP-Port 8889 weiterhin öffentlich zugänglich ist und anonyme Leser zulässt, können diese bestehenden Direktstreams außerhalb dieser Seite weiterhin aufgerufen werden. Wenn du alle Zuschauerzugriffe über die geschützte Seite erzwingen möchtest, passe die vorhandene MediaMTX-Konfiguration an (vorher prüfen, ob andere Clients Port 8889 nutzen):
 ```yaml
