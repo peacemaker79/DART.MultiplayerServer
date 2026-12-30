@@ -24,13 +24,12 @@ function renderRooms(){
   });
 }
 function cameraToggle(c,kind,button){
-  const path=c.player[kind];
-  if(!path)return;
+  const suffix=kind==="playerCam"?"01":"02";
   const active=c.feeds.get(kind);
   if(active){active.remove();c.feeds.delete(kind);button.setAttribute("aria-pressed","false");return;}
   const wrapper=el("div","feed"),frame=el("iframe");frame.title=c.player.name+" – "+(kind==="playerCam"?"Spielerkamera":"Boardkamera");
   frame.allow="autoplay; fullscreen";frame.allowFullscreen=true;
-  frame.src=cameraBase+"/"+encodeURIComponent(c.matchId)+"/"+encodeURIComponent(path)+"/?autoplay=true&muted=true&controls=true&playsInline=true";
+  frame.src=cameraBase+"/"+encodeURIComponent(c.matchId)+"/"+encodeURIComponent(c.player.boardId)+"/"+suffix+"/?autoplay=true&muted=true&controls=true&playsInline=true";
   wrapper.append(frame,el("p","",kind==="playerCam"?"Spielerkamera":"Boardkamera"));
   c.feedArea.appendChild(wrapper);c.feeds.set(kind,wrapper);button.setAttribute("aria-pressed","true");
 }
@@ -64,12 +63,12 @@ function updateCard(c,m,p){
     if(darts.length)c.visit.appendChild(el("span","muted",darts.some(d=>d.bust)?"0 Punkte":darts.reduce((sum,d)=>sum+d.score,0)+" Pkt."));
   }
   for(const [kind,b] of c.buttons){
-    if(!p[kind]||old[kind]!==p[kind]||m.status!=="running"){
+    if(m.status!=="running"){
       c.feeds.get(kind)?.remove();c.feeds.delete(kind);b.setAttribute("aria-pressed","false");
     }
-    b.disabled=!p[kind];
+    b.disabled=m.status!=="running";
   }
-  c.cameras.hidden=m.status!=="running"||!p.playerCam&&!p.boardCam;
+  c.cameras.hidden=m.status!=="running";
 }
 function renderGame(){
   const m=games.find(g=>g.roomId===selected);
