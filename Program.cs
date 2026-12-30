@@ -24,7 +24,12 @@ builder.Services.AddHttpClient<BoardAccountAuthClient>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(15);
 });
+builder.Services.AddHttpClient<SpectatorAccountAuthClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
 builder.Services.AddSingleton<BoardJwtTokenService>();
+builder.Services.AddSingleton<SpectatorTokenService>();
 
 builder.Services.AddAuthentication(options =>
 {
@@ -122,6 +127,53 @@ app.MapGet("/public/live/matches", (MatchStore store) =>
         updatedAtUtc = match.UpdatedAtUtc
     });
     return Results.Ok(new { matches, updatedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() });
+}).AllowAnonymous();
+
+app.MapPost("/auth/live-spectator-login", async (
+    SpectatorLoginRequest request,
+    MatchStore store,
+    SpectatorAccountAuthClient authClient,
+    SpectatorTokenService tokenService,
+    HttpContext context,
+    CancellationToken cancellationToken) =>
+{
+    if (string.IsNullOrWhiteSpace(request.RoomCode) ||
+        string.IsNullOrWhiteSpace(request.MatchPassword) ||
+        request.MatchPassword.Length > 128)
+        return Results.BadRequest(new { success = false, error = "invalid_request" });
+
+    if (!store.VerifyPrivateSpectatorPassword(
+        request.RoomCode, request.MatchPassword, out var roomId, out var allowAnonymous))
+        return Results.Json(new { success = false, error = "spectator_access_denied" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    var hasUsername = !string.IsNullOrWhiteSpace(request.Username);
+    var hasPassword = !string.IsNullOrEmpty(request.Password);
+    if (hasUsername != hasPassword || (!allowAnonymous && !hasUsername))
+        return Results.Json(new { success = false, error = "spectator_access_denied" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    SpectatorAccount? account = null;
+    if (hasUsername)
+    {
+        account = await authClient.AuthenticateAsync(
+            request.Username.Trim(), request.Password, cancellationToken);
+        if (account is null)
+            return Results.Json(new { success = false, error = "spectator_access_denied" },
+                statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    var token = tokenService.Create(roomId, account);
+    context.Response.Cookies.Append("nde_live_spectator", token, new CookieOptions
+    {
+        HttpOnly = true,
+        Secure = true,
+        SameSite = SameSiteMode.Strict,
+        Path = "/multiplayer/live",
+        MaxAge = TimeSpan.FromHours(12),
+        IsEssential = true
+    });
+    return Results.Ok(new { success = true, roomId, expiresIn = 43200 });
 }).AllowAnonymous();
 
 app.MapPost("/auth/board-login", async (
