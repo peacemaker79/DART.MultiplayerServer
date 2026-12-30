@@ -33,7 +33,7 @@ class LiveTests(unittest.TestCase):
         }
         self.insert(self.state)
         self.insert(dict(self.state,roomId=LOBBY,status="lobby"))
-        self.insert(dict(self.state,roomId=PRIVATE,isPublic=False))
+        self.insert(dict(self.state,roomId=PRIVATE,roomCode="B1B2C3D4",isPublic=False))
         self.insert(dict(self.state,roomId="4"*32,roomCode="NOT-VALID"))
         self.c.commit()
 
@@ -94,11 +94,11 @@ class LiveTests(unittest.TestCase):
             signature=base64.urlsafe_b64encode(hmac.new(key,signing,"sha256").digest()).rstrip(b"=").decode()
             claims=live.spectator_claims("nde_live_spectator="+header+"."+payload+"."+signature)
             self.assertEqual(PRIVATE,claims["roomId"])
-            private=live.matches(self.db,"A1B2C3D4",claims)
+            private=live.matches(self.db,"B1B2C3D4",claims)
             self.assertEqual([PRIVATE],[m["roomId"] for m in private["matches"]])
-            self.assertEqual((PRIVATE,"room_A1B2C3D4_dart1_01",""),
+            self.assertEqual((PRIVATE,"room_B1B2C3D4_dart1_01",""),
                              live.camera_route(self.db,f"{live.BASE}/camera/{PRIVATE}/{BOARD}/01/","GET",claims))
-            self.assertEqual([],live.matches(self.db,"A1B2C3D4",None)["matches"])
+            self.assertEqual([],live.matches(self.db,"B1B2C3D4",None)["matches"])
             with self.assertRaises(live.Rejected):
                 live.camera_route(self.db,f"{live.BASE}/camera/{PRIVATE}/{BOARD}/01/","GET")
         finally:
