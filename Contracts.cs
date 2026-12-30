@@ -15,7 +15,9 @@ namespace DART.Multiplayer.Contracts
     public sealed class CreateRoomRequest
     {
         public bool WaitForGameViews { get; set; }
-        public bool IsPublic { get; set; }
+        public bool IsPublic { get; set; } = true;
+        public bool AllowAnonymousSpectators { get; set; }
+        public string SpectatorPassword { get; set; }
         public string CommandId { get; set; }
         public string PlayerName { get; set; }
         public int FirstToLegs { get; set; } = 1;
@@ -69,6 +71,7 @@ namespace DART.Multiplayer.Contracts
     {
         public bool WaitForGameViews { get; set; }
         public bool IsPublic { get; set; }
+        public bool AllowAnonymousSpectators { get; set; }
         public int ReadyGameViews { get; set; }
         public string RoomId { get; set; }
         public string RoomCode { get; set; }
