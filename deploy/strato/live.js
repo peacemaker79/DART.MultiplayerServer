@@ -2,13 +2,13 @@
 const $=id=>document.getElementById(id);
 const base="/multiplayer/live";
   const cameraBase=base+"/camera";
-let games=[], selected=null, cards=new Map(), rendered=null, loading=false;
+let games=[], selected=null, cards=new Map(), rendered=null, loading=false, privateRoomCode=null, privateMatch=null;
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 const dartLabel=d=>d.segment===0?"MISS":d.segment===25?(d.multiplier===2?"DB":"SB"):(["","S","D","T"][d.multiplier]+d.segment);
 function statusText(m){return m.status==="running"?"Laufend":"Lobby";}
 function setText(node,text){if(node.textContent!==String(text))node.textContent=text;}
 function renderRooms(){
-  const wrap=$("rooms"), running=games.filter(x=>x.status==="running").length;
+  const wrap=$("rooms"), running=games.filter(x=>x.status==="running"&&x.isPublic===true).length;
   setText($("count"),running+" öffentliche Spiele laufen");
   // Preserve focused selection and avoid replacing identical list nodes every poll.
   const signature=JSON.stringify(games.map(g=>[g.roomId,g.players.map(p=>p.name),g.firstToLegs,selected===g.roomId]));
@@ -16,7 +16,7 @@ function renderRooms(){
   wrap.replaceChildren();
   games.forEach(m=>{
     const b=el("button","room");b.type="button";b.setAttribute("aria-pressed",String(m.roomId===selected));
-    b.append(el("span","pill live","Öffentlich · Live"),
+    b.append(el("span","pill live",m.isPublic===true?"Öffentlich · Live":"Privat · Live"),
       el("div","room-title",m.players.map(p=>p.name).join(" vs ")),
       el("span","room-bottom",m.players.length+" Spieler · First to "+m.firstToLegs));
     b.addEventListener("click",()=>{selected=m.roomId;renderRooms();renderGame();});
@@ -96,8 +96,17 @@ async function refresh(){
   const response=await fetch(base+"/api/matches",{cache:"no-store",credentials:"same-origin"});
   if(!response.ok)throw new Error("HTTP "+response.status);
   const data=await response.json();if(!Array.isArray(data.matches))throw new Error("Ungültige Antwort");
-  games=data.matches;
-  if(!games.some(g=>g.roomId===selected))selected=games[0]?.roomId||null;
+  const publicGames=data.matches.filter(g=>g.isPublic===true);
+  privateMatch=null;
+  if(privateRoomCode){
+    const privateResponse=await fetch(base+"/api/matches?roomCode="+encodeURIComponent(privateRoomCode),{cache:"no-store",credentials:"same-origin"});
+    if(privateResponse.ok){
+      const privateData=await privateResponse.json();
+      privateMatch=Array.isArray(privateData.matches)?privateData.matches.find(g=>g.isPublic!==true)||null:null;
+    }
+  }
+  games=publicGames.concat(privateMatch&&!publicGames.some(g=>g.roomId===privateMatch.roomId)?[privateMatch]:[]);
+  if(!games.some(g=>g.roomId===selected))selected=privateMatch?.roomId||games[0]?.roomId||null;
   renderRooms();renderGame();$("dot").classList.remove("bad");
   setText($("sync"),"Aktuell · "+new Date(data.updatedAt*1000).toLocaleTimeString("de-DE"));
   const warning=!!(data.truncated||data.invalidRows);
@@ -108,4 +117,32 @@ async function refresh(){
  }finally{loading=false;$("refresh").disabled=false;}
 }
 $("refresh").addEventListener("click",refresh);
+$("spectatorLogin").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const button=$("loginButton"),message=$("loginMessage");
+  button.disabled=true;setText(message,"Anmeldung wird geprüft …");
+  const roomCode=$("roomCode").value.trim().toUpperCase();
+  try{
+    const response=await fetch(base+"/api/spectator-login",{
+      method:"POST",credentials:"same-origin",cache:"no-store",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        roomCode,
+        matchPassword:$("matchPassword").value,
+        username:$("ndeUsername").value.trim(),
+        password:$("ndePassword").value
+      })
+    });
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok||data.success!==true)throw new Error("Zugangsdaten ungültig oder Zuschauerzugriff nicht freigegeben.");
+    privateRoomCode=roomCode;selected=null;privateMatch=null;
+    $("ndePassword").value="";$("matchPassword").value="";
+    setText(message,"Zugang bestätigt. Spiel wird geladen …");
+    await refresh();
+    if(!privateMatch)throw new Error("Das Match ist nicht mehr verfügbar oder der Zugriff ist abgelaufen.");
+    selected=privateMatch.roomId;renderRooms();renderGame();
+    setText(message,"Privates Spiel geöffnet.");
+  }catch(error){setText(message,error.message||"Anmeldung fehlgeschlagen.");}
+  finally{button.disabled=false;}
+});
 refresh();setInterval(refresh,1500);
