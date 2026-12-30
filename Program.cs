@@ -79,6 +79,50 @@ app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 
+app.MapGet("/public/live/matches", (MatchStore store) =>
+{
+    var matches = store.ListPublicRunningMatches().Select(match => new
+    {
+        roomId = match.RoomId,
+        roomCode = match.RoomCode,
+        status = match.Status,
+        version = match.Version,
+        startScore = match.StartScore,
+        doubleOut = match.DoubleOut,
+        firstToLegs = match.FirstToLegs,
+        legNumber = match.LegNumber,
+        currentPlayerBoardId = match.CurrentPlayerBoardId,
+        dartsInVisit = match.DartsInVisit,
+        currentVisit = match.CurrentVisit.Select(dart => new
+        {
+            boardId = dart.BoardId, segment = dart.Segment, multiplier = dart.Multiplier,
+            score = dart.Score, bust = dart.Bust, legWon = dart.LegWon,
+            remainingAfter = dart.RemainingAfter
+        }),
+        lastCompletedVisit = match.LastCompletedVisit.Select(dart => new
+        {
+            boardId = dart.BoardId, segment = dart.Segment, multiplier = dart.Multiplier,
+            score = dart.Score, bust = dart.Bust, legWon = dart.LegWon,
+            remainingAfter = dart.RemainingAfter
+        }),
+        lastDart = match.LastDart == null ? null : new
+        {
+            boardId = match.LastDart.BoardId, segment = match.LastDart.Segment,
+            multiplier = match.LastDart.Multiplier, score = match.LastDart.Score,
+            bust = match.LastDart.Bust, legWon = match.LastDart.LegWon,
+            remainingAfter = match.LastDart.RemainingAfter
+        },
+        players = match.Players.Select(player => new
+        {
+            boardId = player.BoardId, name = player.Name, remaining = player.Remaining,
+            legsWon = player.LegsWon, dartsThrown = player.DartsThrown,
+            dartsInLeg = player.DartsInLeg
+        }),
+        updatedAtUtc = match.UpdatedAtUtc
+    });
+    return Results.Ok(new { matches, updatedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() });
+}).AllowAnonymous();
+
 app.MapPost("/auth/board-login", async (
     BoardLoginRequest request,
     BoardAccountAuthClient authClient,
