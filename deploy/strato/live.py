@@ -60,10 +60,10 @@ def visit(raw):
 
 def sanitize(row):
     room,status,version,state_json=row
-    if not isinstance(room,str) or not ROOM_RE.fullmatch(room) or status not in ("lobby","running"):
+    if not isinstance(room,str) or not ROOM_RE.fullmatch(room) or status != "running":
         return None
     raw=json.loads(state_json)
-    if not isinstance(raw,dict) or raw.get("status")!=status or raw.get("roomId")!=room:
+    if not isinstance(raw,dict) or raw.get("status")!=status or raw.get("roomId")!=room or raw.get("isPublic") is not True:
         return None
     ps=raw.get("players")
     if not isinstance(ps,list) or not 1<=len(ps)<=4:return None
@@ -101,7 +101,7 @@ def connect(db):
 
 def matches(db):
     with closing(connect(db)) as c:
-        rows=c.execute("SELECT id,status,version,state_json FROM matches WHERE status IN ('running','lobby') LIMIT 201").fetchall()
+        rows=c.execute("SELECT id,status,version,state_json FROM matches WHERE status='running' LIMIT 201").fetchall()
     result=[]
     skipped=0
     for row in rows[:200]:
