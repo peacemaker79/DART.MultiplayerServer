@@ -654,7 +654,8 @@ namespace DART_PROJEKT.Views
             StartScoreBox.IsEnabled = free;
             DoubleOutBox.IsEnabled = free;
             LobbyVisibilityBox.IsEnabled = free;
-            PrivateSpectatorOptions.IsEnabled = free && LobbyVisibilityBox.SelectedIndex == 1;
+            SpectatorPasswordBox.IsEnabled = free && LobbyVisibilityBox.SelectedIndex == 1;
+            AllowAnonymousSpectatorsBox.IsEnabled = free && LobbyVisibilityBox.SelectedIndex == 1;
             PlayerCountBox.IsEnabled = free;
             JoinButton.IsEnabled = free && RoomCodeBox.Text.Trim().Length == 8 && RoomCodeBox.Text.Trim().All(Uri.IsHexDigit);
             StartButton.IsEnabled = ready && !busy && state?.Status == "lobby" && players?.Count == (state.WaitForGameViews ? state.MaxPlayers : 2) &&
