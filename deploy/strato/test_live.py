@@ -41,7 +41,7 @@ class LiveTests(unittest.TestCase):
         self.c=sqlite3.connect(self.db)
         self.c.execute("PRAGMA journal_mode=WAL")
         self.c.execute("CREATE TABLE matches(id TEXT PRIMARY KEY, code TEXT, status TEXT,version INTEGER,state_json TEXT,undo_json TEXT)")
-        self.state={"roomId":ROOM,"roomCode":"SECRET-ROOM-CODE","status":"running","version":1,
+        self.state={"roomId":ROOM,"roomCode":"SECRET-ROOM-CODE","status":"running","isPublic":True,"version":1,
             "players":[{"boardId":"dart1","name":"Michel","remaining":121,"legsWon":1,"playerCam":"cam1","boardCam":"cam2","tokenSha256":SECRET},
                        {"boardId":"dart2","name":"Thomas","remaining":184,"legsWon":0,"playerCam":"cam3","boardCam":"cam4"}],
             "lastDart":{"boardId":"dart1","segment":20,"multiplier":3,"score":60,"commandId":"SECRET-COMMAND"},
@@ -52,6 +52,9 @@ class LiveTests(unittest.TestCase):
         lobby=dict(self.state,roomId=LOBBY,status="lobby")
         self.insert(lobby)
         self.insert(dict(self.state,roomId=COMPLETE,status="completed"))
+        self.insert(dict(self.state,roomId="4"*32,isPublic=False))
+        legacy=dict(self.state,roomId="5"*32);legacy.pop("isPublic")
+        self.insert(legacy)
         self.c.commit()
 
     def tearDown(self):
@@ -61,14 +64,13 @@ class LiveTests(unittest.TestCase):
         self.c.execute("INSERT INTO matches VALUES(?,?,?,?,?,?)",(state["roomId"],"SECRET-ROOM-CODE",state["status"],state["version"],json.dumps(state),"SECRET-UNDO"))
     def test_projection(self):
         data=live.matches(self.db)
-        self.assertEqual([ROOM,LOBBY],[m["roomId"] for m in data["matches"]])
+        self.assertEqual([ROOM],[m["roomId"] for m in data["matches"]])
         m=data["matches"][0]
         self.assertEqual(121,m["players"][0]["remaining"])
         self.assertEqual(5,m["roundNumber"])
         self.assertEqual(60,m["lastDart"]["score"])
         self.assertEqual(live.camera_name(ROOM,"dart1",1),m["players"][0]["playerCam"])
         self.assertEqual(live.camera_name(ROOM,"dart1",2),m["players"][0]["boardCam"])
-        self.assertIsNone(data["matches"][1]["players"][0]["playerCam"])
         dumped=json.dumps(data)
         for secret in ("SECRET-ROOM-CODE","SECRET-COMMAND","SECRET-UNDO",SECRET):
             self.assertNotIn(secret,dumped)
@@ -85,7 +87,7 @@ class LiveTests(unittest.TestCase):
     def test_camera_whitelist(self):
         cam=live.camera_name(ROOM,"dart1",1)
         self.assertEqual((ROOM,cam,""),live.camera_route(self.db,f"{live.BASE}/camera/{ROOM}/{cam}/","GET"))
-        for room,badcam,tail,method in [(LOBBY,cam,"","GET"),(COMPLETE,cam,"","GET"),
+        for room,badcam,tail,method in [(LOBBY,cam,"","GET"),(COMPLETE,cam,"","GET"),("4"*32,cam,"","GET"),("5"*32,cam,"","GET"),
               (ROOM,"unrelated","","GET"),(ROOM,cam,"whip","POST"),(ROOM,cam,"publish","GET"),
               (ROOM,cam,"whep","GET"),(ROOM,cam,"whep","DELETE"),(ROOM,cam,"../reader.js","GET")]:
             with self.assertRaises(live.Rejected):live.camera_route(self.db,f"{live.BASE}/camera/{room}/{badcam}/{tail}",method)
@@ -123,7 +125,7 @@ class LiveTests(unittest.TestCase):
             self.assertEqual(403,call(live.BASE+"/api/matches",auth=False)[0])
             st,body,_=call(live.BASE+"/api/matches")
             self.assertEqual(200,st)
-            self.assertEqual(2,len(json.loads(body)["matches"]))
+            self.assertEqual(1,len(json.loads(body)["matches"]))
             stream=live.camera_name(ROOM,"dart1",1)
             cam=live.BASE+f"/camera/{ROOM}/{stream}/"
             self.assertEqual(403,call(cam,auth=False)[0])
