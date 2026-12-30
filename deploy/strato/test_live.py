@@ -1,5 +1,8 @@
+import base64
+import hmac
 import json
 import sqlite3
+import time
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,7 +18,7 @@ class LiveTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory()
         self.db=Path(self.temp.name)/"matches.db"
         self.c=sqlite3.connect(self.db)
-        self.c.execute("CREATE TABLE matches(id TEXT PRIMARY KEY,status TEXT,version INTEGER,state_json TEXT)")
+        self.c.execute("CREATE TABLE matches(id TEXT PRIMARY KEY,code TEXT,status TEXT,version INTEGER,state_json TEXT)")
         self.state={
             "roomId":ROOM,"roomCode":"A1B2C3D4","status":"running","isPublic":True,"version":1,
             "players":[
@@ -39,8 +42,8 @@ class LiveTests(unittest.TestCase):
         self.temp.cleanup()
 
     def insert(self,state):
-        self.c.execute("INSERT INTO matches VALUES(?,?,?,?)",
-                       (state["roomId"],state["status"],state["version"],json.dumps(state)))
+        self.c.execute("INSERT INTO matches VALUES(?,?,?,?,?)",
+                       (state["roomId"],state["roomCode"],state["status"],state["version"],json.dumps(state)))
 
     def test_public_running_projection(self):
         data=live.matches(self.db)
@@ -72,6 +75,34 @@ class LiveTests(unittest.TestCase):
         self.c.execute("UPDATE matches SET status='aborted' WHERE id=?",(ROOM,))
         self.c.commit()
         self.assertIsNone(live.allowed_camera(self.db,ROOM,BOARD,"01"))
+
+
+    def test_private_room_and_camera_require_room_bound_cookie(self):
+        key=b"K"*32
+        key_path=Path(self.temp.name)/"spectator.key"
+        key_path.write_bytes(key)
+        previous=live.JWT_KEY
+        live.JWT_KEY=key_path
+        try:
+            def enc(value):
+                return base64.urlsafe_b64encode(json.dumps(value,separators=(",",":")).encode()).rstrip(b"=").decode()
+            header=enc({"alg":"HS256","typ":"JWT"})
+            payload=enc({"iss":"NDE.MultiplayerServer","aud":"NDE.LiveViewer",
+                         "sub":"anonymous","role":"spectator","roomId":PRIVATE,
+                         "nbf":int(time.time())-1,"exp":int(time.time())+600})
+            signing=(header+"."+payload).encode()
+            signature=base64.urlsafe_b64encode(hmac.new(key,signing,"sha256").digest()).rstrip(b"=").decode()
+            claims=live.spectator_claims("nde_live_spectator="+header+"."+payload+"."+signature)
+            self.assertEqual(PRIVATE,claims["roomId"])
+            private=live.matches(self.db,"A1B2C3D4",claims)
+            self.assertEqual([PRIVATE],[m["roomId"] for m in private["matches"]])
+            self.assertEqual((PRIVATE,"room_A1B2C3D4_dart1_01",""),
+                             live.camera_route(self.db,f"{live.BASE}/camera/{PRIVATE}/{BOARD}/01/","GET",claims))
+            self.assertEqual([],live.matches(self.db,"A1B2C3D4",None)["matches"])
+            with self.assertRaises(live.Rejected):
+                live.camera_route(self.db,f"{live.BASE}/camera/{PRIVATE}/{BOARD}/01/","GET")
+        finally:
+            live.JWT_KEY=previous
 
     def test_rewrite_location(self):
         cam="room_A1B2C3D4_dart1_01"
