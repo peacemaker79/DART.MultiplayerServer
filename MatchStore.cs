@@ -386,6 +386,22 @@ public bool IsActiveRoomMember(
         }
     }
 
+    public List<MatchState> ListPublicRunningMatches()
+    {
+        lock (gate)
+        {
+            using var c = Open();
+            using var tx = c.BeginTransaction();
+            var matches = ActiveStates(c, tx)
+                .Where(state => state.Status == "running" && state.IsPublic)
+                .OrderByDescending(state => state.UpdatedAtUtc)
+                .Take(200)
+                .ToList();
+            tx.Commit();
+            return matches;
+        }
+    }
+
     public List<RoomSummary> ListRooms()
     {
         lock (gate)
