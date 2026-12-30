@@ -35,6 +35,10 @@ public sealed class MatchStore
                 state_json TEXT NOT NULL, undo_json TEXT
             );
             CREATE INDEX IF NOT EXISTS matches_status ON matches(status);
+            CREATE TABLE IF NOT EXISTS spectator_access(
+                room_id TEXT PRIMARY KEY, password_hash TEXT NOT NULL,
+                FOREIGN KEY(room_id) REFERENCES matches(id) ON DELETE CASCADE
+            );
             CREATE TABLE IF NOT EXISTS board_online_status(
                 board_id TEXT PRIMARY KEY,
                 status TEXT NOT NULL,
@@ -132,6 +136,8 @@ public bool IsActiveRoomMember(
         Require(request.FirstToLegs is >= 1 and <= 9, "first_to_1_to_9");
         Require(request.StartScore is 180 or 301 or 501 or 701 or 901, "unsupported_start_score");
         Require(request.MaxPlayers is >= 2 and <= 4, "invalid_max_players");
+        Require(request.IsPublic || (!string.IsNullOrWhiteSpace(request.SpectatorPassword) && request.SpectatorPassword.Length is >= 8 and <= 128), "private_match_password_required");
+        Require(!request.AllowAnonymousSpectators || !string.IsNullOrWhiteSpace(request.SpectatorPassword), "spectator_password_required");
         string name = Name(request.PlayerName, board.Name);
         lock (gate)
         {
@@ -144,7 +150,7 @@ public bool IsActiveRoomMember(
                 Require(old.HostBoardId == board.Id && old.FirstToLegs == request.FirstToLegs &&
                     old.StartScore == request.StartScore && old.DoubleOut == request.DoubleOut &&
                     old.MaxPlayers == request.MaxPlayers && old.WaitForGameViews == request.WaitForGameViews &&
-                    old.IsPublic == request.IsPublic && old.Players[0].Name == name, "command_id_conflict");
+                    old.IsPublic == request.IsPublic && old.AllowAnonymousSpectators == request.AllowAnonymousSpectators && old.Players[0].Name == name, "command_id_conflict");
                 tx.Commit();
                 return old;
             }
@@ -158,6 +164,7 @@ public bool IsActiveRoomMember(
                 FirstToLegs = request.FirstToLegs, Version = 1,
                 StartScore = request.StartScore, DoubleOut = request.DoubleOut, MaxPlayers = request.MaxPlayers,
                 WaitForGameViews = request.WaitForGameViews, IsPublic = request.IsPublic,
+                AllowAnonymousSpectators = request.AllowAnonymousSpectators,
                 UpdatedAtUtc = DateTimeOffset.UtcNow, LastAction = "created"
             };
             state.Players.Add(NewPlayer(board, name));
@@ -169,6 +176,13 @@ public bool IsActiveRoomMember(
             BindState(cmd, state);
             cmd.Parameters.AddWithValue("$code", code);
             cmd.ExecuteNonQuery();
+            if (!request.IsPublic)
+            {
+                using var access = Command(c, tx, "INSERT INTO spectator_access(room_id,password_hash) VALUES($room,$hash);");
+                access.Parameters.AddWithValue("$room", state.RoomId);
+                access.Parameters.AddWithValue("$hash", HashSpectatorPassword(request.SpectatorPassword!));
+                access.ExecuteNonQuery();
+            }
             tx.Commit();
             return state;
         }
@@ -386,6 +400,180 @@ public bool IsActiveRoomMember(
         }
     }
 
+    public bool VerifyPrivateSpectatorPassword(string roomCode, string password, out string roomId, out bool allowAnonymous)
+    {
+        roomId = "";
+        allowAnonymous = false;
+        string code = (roomCode ?? "").Trim().ToUpperInvariant();
+        if (!System.Text.RegularExpressions.Regex.IsMatch(code, "^[0-9A-F]{8}$") || string.IsNullOrEmpty(password) || password.Length > 128) return false;
+        lock (gate)
+        {
+            using var c = Open();
+            using var tx = c.BeginTransaction();
+            using var cmd = Command(c, tx, "SELECT m.id,m.status,m.state_json,a.password_hash FROM matches m JOIN spectator_access a ON a.room_id=m.id WHERE m.code=$code;");
+            cmd.Parameters.AddWithValue("$code", code);
+            using var reader = cmd.ExecuteReader();
+            if (!reader.Read()) return false;
+            var id = reader.GetString(0);
+            var status = reader.GetString(1);
+            var state = Deserialize(reader.GetString(2));
+            var hash = reader.GetString(3);
+            reader.Close();
+            if (status is not ("running" or "completed") || (status == "completed" && DateTimeOffset.UtcNow > state.UpdatedAtUtc.AddHours(2)) || !VerifySpectatorPassword(password, hash)) return false;
+            roomId = id;
+            allowAnonymous = state.AllowAnonymousSpectators;
+            tx.Commit();
+            return true;
+        }
+    }
+
+    static string HashSpectatorPassword(string password)
+    {
+        byte[] salt = RandomNumberGenerator.GetBytes(16);
+        byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 210000, HashAlgorithmName.SHA256, 32);
+        return "pbkdf2-sha256$210000$" + Convert.ToBase64String(salt) + "$" + Convert.ToBase64String(hash);
+    }
+
+    static bool VerifySpectatorPassword(string password, string encoded)
+    {
+        try
+        {
+            var parts = encoded.Split('
+    {
+        lock (gate)
+        {
+            using var c = Open();
+            using var tx = c.BeginTransaction();
+            var matches = ActiveStates(c, tx)
+                .Where(state => state.Status == "running" && state.IsPublic)
+                .OrderByDescending(state => state.UpdatedAtUtc)
+                .Take(200)
+                .ToList();
+            tx.Commit();
+            return matches;
+        }
+    }
+
+    public List<RoomSummary> ListRooms()
+    {
+        lock (gate)
+        {
+            using var c = Open();
+            using var tx = c.BeginTransaction();
+            var rooms = ActiveStates(c, tx).Where(s => s.Status == "lobby")
+                .Select(s => new RoomSummary
+                {
+                    RoomId = s.RoomId, RoomCode = s.RoomCode,
+                    FirstToLegs = s.FirstToLegs, PlayerCount = s.Players.Count,
+                    HostName = s.Players[0].Name
+                }).ToList();
+            tx.Commit();
+            return rooms;
+        }
+    }
+
+    static bool Member(MatchState state, string actor) =>
+        state.Players.Any(p => p.BoardId == actor);
+
+    static void CheckId(string? id) =>
+        Require(Guid.TryParseExact(id, "N", out var value) && value != Guid.Empty &&
+            string.Equals(id, value.ToString("N"), StringComparison.Ordinal), "invalid_id");
+
+    static string Name(string? requested, string defaultName)
+    {
+        string name = string.IsNullOrWhiteSpace(requested) ? defaultName : requested.Trim();
+        Require(name.Length is > 0 and <= 100 && !name.Any(char.IsControl), "invalid_player_name");
+        return name;
+    }
+
+    static PlayerState NewPlayer(BoardDefinition board, string name) =>
+        new() { BoardId = board.Id, Name = name, PlayerCam = board.PlayerCam, BoardCam = board.BoardCam };
+
+    static void AdvanceVersion(MatchState state)
+    {
+        state.Version++;
+        state.UpdatedAtUtc = DateTimeOffset.UtcNow;
+    }
+
+    static List<MatchState> ActiveStates(SqliteConnection c, SqliteTransaction tx)
+    {
+        using var cmd = Command(c, tx,
+            "SELECT state_json FROM matches WHERE status IN ('lobby','running');");
+        using var reader = cmd.ExecuteReader();
+        var result = new List<MatchState>();
+        while (reader.Read()) result.Add(Deserialize(reader.GetString(0)));
+        return result;
+    }
+
+    static void EnsureFree(SqliteConnection c, SqliteTransaction tx, string boardId) =>
+        Require(!ActiveStates(c, tx).Any(s => Member(s, boardId)), "board_busy");
+
+    static string? FindIdByCode(SqliteConnection c, SqliteTransaction tx, string code)
+    {
+        using var cmd = Command(c, tx, "SELECT id FROM matches WHERE code=$code;");
+        cmd.Parameters.AddWithValue("$code", code);
+        return cmd.ExecuteScalar() as string;
+    }
+
+    sealed record RoomRow(MatchState State, string? UndoJson);
+
+    static RoomRow? Load(SqliteConnection c, SqliteTransaction tx, string id)
+    {
+        using var cmd = Command(c, tx, "SELECT state_json,undo_json FROM matches WHERE id=$id;");
+        cmd.Parameters.AddWithValue("$id", id);
+        using var reader = cmd.ExecuteReader();
+        return reader.Read()
+            ? new RoomRow(Deserialize(reader.GetString(0)), reader.IsDBNull(1) ? null : reader.GetString(1))
+            : null;
+    }
+
+    static void Save(SqliteConnection c, SqliteTransaction tx,
+        MatchState state, long previous, string? undo)
+    {
+        using var cmd = Command(c, tx, """
+            UPDATE matches SET status=$status,version=$version,state_json=$state,undo_json=$undo
+            WHERE id=$id AND version=$previous;
+            """);
+        BindState(cmd, state);
+        cmd.Parameters.AddWithValue("$undo", (object?)undo ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$previous", previous);
+        Require(cmd.ExecuteNonQuery() == 1, "stale_version");
+    }
+
+    static void BindState(SqliteCommand cmd, MatchState state)
+    {
+        cmd.Parameters.AddWithValue("$id", state.RoomId);
+        cmd.Parameters.AddWithValue("$status", state.Status);
+        cmd.Parameters.AddWithValue("$version", state.Version);
+        cmd.Parameters.AddWithValue("$state", Serialize(state));
+    }
+
+    SqliteConnection Open()
+    {
+        var c = new SqliteConnection(connectionString);
+        c.Open();
+        return c;
+    }
+    static SqliteCommand Command(SqliteConnection c, SqliteTransaction tx, string sql)
+    {
+        var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        return cmd;
+    }
+    static string Serialize(MatchState state) => JsonSerializer.Serialize(state, Json);
+    static MatchState Deserialize(string json) =>
+        JsonSerializer.Deserialize<MatchState>(json, Json) ?? throw new InvalidOperationException("Bad snapshot.");
+}
+);
+            if (parts.Length != 4 || parts[0] != "pbkdf2-sha256" || !int.TryParse(parts[1], out int iterations) || iterations != 210000) return false;
+            byte[] salt = Convert.FromBase64String(parts[2]);
+            byte[] expected = Convert.FromBase64String(parts[3]);
+            byte[] actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, expected.Length);
+            return CryptographicOperations.FixedTimeEquals(actual, expected);
+        }
+        catch (FormatException) { return false; }
+    }
     public List<MatchState> ListPublicRunningMatches()
     {
         lock (gate)
