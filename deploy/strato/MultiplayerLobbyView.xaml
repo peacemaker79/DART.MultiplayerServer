@@ -173,10 +173,22 @@
                                 <x:String>6</x:String><x:String>7</x:String><x:String>8</x:String><x:String>9</x:String>
                             </ComboBox>
                         </Grid>
-                        <ComboBox x:Name="LobbyVisibilityBox" Header="Sichtbarkeit" SelectedIndex="1" HorizontalAlignment="Stretch" FontSize="18">
+                        <ComboBox x:Name="LobbyVisibilityBox" Header="Sichtbarkeit" SelectedIndex="1" HorizontalAlignment="Stretch" FontSize="18"
+                                  SelectionChanged="LobbyVisibilityBox_SelectionChanged">
                             <ComboBoxItem Content="Public – offen für alle"/>
                             <ComboBoxItem Content="Private – per Code / Einladung"/>
                         </ComboBox>
+                        <StackPanel x:Name="PrivateSpectatorOptions" Spacing="6">
+                            <TextBlock Text="Zuschauerzugang für private Matches" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="#FFD1DBF3"/>
+                            <PasswordBox x:Name="SpectatorPasswordBox" Header="Zuschauerpasswort (8–128 Zeichen)"
+                                         MaxLength="128" FontSize="16" PlaceholderText="Passwort für Zuschauer"/>
+                            <CheckBox x:Name="AllowAnonymousSpectatorsBox"
+                                      Content="Anonyme Zuschauer erlauben (ohne NDE-Konto)"
+                                      IsChecked="False"/>
+                            <TextBlock Text="Der Raum bleibt privat. Zuschauer benötigen den Raumcode und dieses Passwort."
+                                       FontSize="12" Foreground="#FFABB9D4" TextWrapping="Wrap"/>
+                        </StackPanel>
                         <Button x:Name="CreateButton" Content="Spielraum erstellen" Style="{StaticResource PrimaryStyle}" HorizontalAlignment="Stretch"
                                 Click="Create_Click" IsEnabled="False"/>
                     </StackPanel>
