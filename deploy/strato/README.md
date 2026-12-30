@@ -9,7 +9,7 @@ Adresse nach Installation: **https://status.nextdartexperience.com/multiplayer/l
 - Automatische Aktualisierung alle 1,5 Sekunden und responsive Ansicht für Smartphones.
 - Öffentliche laufende Matches sind ohne Anmeldung sichtbar; private Matches benötigen eine Match-Passwortprüfung und je nach Einstellung ein NDE-Konto.
 - Private Zuschauerberechtigungen sind an genau eine Room-ID gebunden. Spielstand und beide Kameras prüfen dieselbe signierte HttpOnly-Cookie-Berechtigung.
-- Rein lesender Zugriff auf den bereits vorhandenen SQLite-Matchstand. Kein .NET-Neubau, keine Datenbankmigration, keine Änderung der UWP-App, kein Neustart des MultiplayerServers oder MediaMTX durch das Installationsskript.
+- Rein lesender Zugriff auf den bereits vorhandenen SQLite-Matchstand. Für die neue Zuschauer-Login-Route ist ein .NET-Neubau und Neustart des MultiplayerServers erforderlich; die Viewer-Installation selbst führt diesen Schritt nicht aus. Keine Datenbankmigration und keine Änderung der UWP-App. MediaMTX wird durch das Installationsskript nicht neu gestartet.
 
 ## 1. Installation
 Voraussetzungen: Ubuntu, laufender DART.MultiplayerServer mit /var/lib/dart-multiplayer/matches.db, vorhandener Nginx-HTTPS-Block für status.nextdartexperience.com, Python 3.10+ (Ubuntu 22.04+), MediaMTX WebRTC-Port lokal 8889 (für Kameras).
