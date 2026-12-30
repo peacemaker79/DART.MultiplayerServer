@@ -15,7 +15,6 @@ from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlsplit
 from contextlib import closing
 from pathlib import Path
-from urllib.parse import urlsplit
 
 BASE="/multiplayer/live"
 ORIGIN="https://status.nextdartexperience.com"
@@ -64,7 +63,7 @@ def visit(raw):
 
 def sanitize(row,allow_private=False):
     room,status,version,state_json=row
-    if not isinstance(room,str) or not ROOM_RE.fullmatch(room) or status != "running":
+    if not isinstance(room,str) or not ROOM_RE.fullmatch(room) or status not in ("running","completed"):
         return None
     raw=json.loads(state_json)
     if not isinstance(raw,dict) or raw.get("status")!=status or raw.get("roomId")!=room:
@@ -72,6 +71,14 @@ def sanitize(row,allow_private=False):
     is_public=raw.get("isPublic") is True
     if not is_public and not allow_private:
         return None
+    if status=="completed":
+        ended=raw.get("updatedAtUtc")
+        try:
+            ended_at=datetime.datetime.fromisoformat(ended.replace("Z","+00:00"))
+            if datetime.datetime.now(datetime.timezone.utc)>ended_at+datetime.timedelta(hours=2):
+                return None
+        except (AttributeError,TypeError,ValueError):
+            return None
     ps=raw.get("players")
     if not isinstance(ps,list) or not 1<=len(ps)<=4:return None
     players=[]
@@ -142,7 +149,7 @@ def matches(db,room_code=None,claims=None):
     with closing(connect(db)) as c:
         if room_code:
             if not re.fullmatch(r"[0-9A-Fa-f]{8}",room_code):return {"matches":[],"updatedAt":int(time.time())}
-            rows=c.execute("SELECT id,status,version,state_json FROM matches WHERE code=? AND status='running'",(room_code.upper(),)).fetchall()
+            rows=c.execute("SELECT id,status,version,state_json FROM matches WHERE code=? AND status IN ('running','completed')",(room_code.upper(),)).fetchall()
         else:
             rows=c.execute("SELECT id,status,version,state_json FROM matches WHERE status='running' LIMIT 201").fetchall()
     result=[]
@@ -274,7 +281,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             claims=spectator_claims(self.headers.get("Cookie",""))
             if u.path.startswith(BASE+"/camera/"):
                 self.proxy_camera(u.path,method,claims)
-            elif method=="GET" and not u.query:
+            elif method=="GET":
+                if u.query and u.path!=BASE+"/api/matches":raise Rejected(400,"invalid_query")
                 if u.path in (BASE,BASE+"/"):
                     self.send(200,(ROOT/"live.html").read_bytes(),"text/html; charset=utf-8")
                 elif u.path==BASE+"/live.js":
