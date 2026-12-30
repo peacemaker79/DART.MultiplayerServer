@@ -11,6 +11,8 @@ import json
 import re
 import sqlite3
 import time
+from http.cookies import SimpleCookie
+from urllib.parse import parse_qs, urlsplit
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,6 +21,8 @@ BASE="/multiplayer/live"
 ORIGIN="https://status.nextdartexperience.com"
 DB=Path("/var/lib/dart-multiplayer/matches.db")
 TOKEN=Path("/etc/dart-live/proxy-token")
+JWT_KEY=Path("/etc/dart-live/spectator-jwt.key")
+JWT_ISSUER="NDE.MultiplayerServer"
 CAMERA_CONFIG=Path("/etc/dart-cameras/config.json")
 ROOT=Path(__file__).resolve().parent
 MAX_BODY=262144
@@ -58,12 +62,15 @@ def visit(raw):
     if not isinstance(raw,list):return []
     return [d for x in raw[:3] if (d:=dart(x)) is not None]
 
-def sanitize(row):
+def sanitize(row,allow_private=False):
     room,status,version,state_json=row
     if not isinstance(room,str) or not ROOM_RE.fullmatch(room) or status != "running":
         return None
     raw=json.loads(state_json)
-    if not isinstance(raw,dict) or raw.get("status")!=status or raw.get("roomId")!=room or raw.get("isPublic") is not True:
+    if not isinstance(raw,dict) or raw.get("status")!=status or raw.get("roomId")!=room:
+        return None
+    is_public=raw.get("isPublic") is True
+    if not is_public and not allow_private:
         return None
     ps=raw.get("players")
     if not isinstance(ps,list) or not 1<=len(ps)<=4:return None
@@ -84,7 +91,7 @@ def sanitize(row):
     updated=short(raw.get("updatedAtUtc"),48)
     room_code=raw.get("roomCode")
     if not isinstance(room_code,str) or not re.fullmatch(r"[0-9A-Fa-f]{8}",room_code):return None
-    return {"roomId":room,"roomCode":room_code.upper(),"status":status,"version":number(version,0,2**53-1),
+    return {"roomId":room,"roomCode":room_code.upper(),"isPublic":is_public,"status":status,"version":number(version,0,2**53-1),
             "gameTypeId":"zeroone_501","startScore":number(raw.get("startScore"),501,501),
             "doubleOut":raw.get("doubleOut") is True,
             "firstToLegs":number(raw.get("firstToLegs"),1,9),
@@ -101,30 +108,75 @@ def connect(db):
     c.execute("PRAGMA query_only=ON")
     return c
 
-def matches(db):
+def spectator_claims(cookie_header):
+    if not cookie_header:
+        return None
+    try:
+        cookie=SimpleCookie()
+        cookie.load(cookie_header)
+        token=cookie["nde_live_spectator"].value
+        parts=token.split(".")
+        if len(parts)!=3:return None
+        header=json.loads(base64.urlsafe_b64decode(parts[0]+"==="))
+        claims=json.loads(base64.urlsafe_b64decode(parts[1]+"==="))
+        if not isinstance(header,dict) or header.get("alg")!="HS256":return None
+        key=JWT_KEY.read_bytes()
+        if len(key)<32:return None
+        signed=(parts[0]+"."+parts[1]).encode("ascii")
+        expected=base64.urlsafe_b64encode(hmac.new(key,signed,"sha256").digest()).rstrip(b"=").decode("ascii")
+        if not hmac.compare_digest(expected,parts[2]):return None
+        now=int(time.time())
+        aud=claims.get("aud")
+        if (claims.get("iss")!=JWT_ISSUER or
+            not (aud=="NDE.LiveViewer" or isinstance(aud,list) and "NDE.LiveViewer" in aud) or
+            claims.get("role")!="spectator" or
+            not isinstance(claims.get("roomId"),str) or not ROOM_RE.fullmatch(claims["roomId"]) or
+            type(claims.get("exp")) is not int or claims["exp"]<=now or
+            type(claims.get("nbf",0)) not in (int,float) or claims.get("nbf",0)>now+30):
+            return None
+        return claims
+    except (KeyError,ValueError,TypeError,OSError,json.JSONDecodeError):
+        return None
+
+def matches(db,room_code=None,claims=None):
     with closing(connect(db)) as c:
-        rows=c.execute("SELECT id,status,version,state_json FROM matches WHERE status='running' LIMIT 201").fetchall()
+        if room_code:
+            if not re.fullmatch(r"[0-9A-Fa-f]{8}",room_code):return {"matches":[],"updatedAt":int(time.time())}
+            rows=c.execute("SELECT id,status,version,state_json FROM matches WHERE code=? AND status='running'",(room_code.upper(),)).fetchall()
+        else:
+            rows=c.execute("SELECT id,status,version,state_json FROM matches WHERE status='running' LIMIT 201").fetchall()
     result=[]
     skipped=0
     for row in rows[:200]:
         try:
-            m=sanitize(row)
-            if m:result.append(m)
-            else:skipped+=1
+            raw=json.loads(row[3])
+            is_private=not (isinstance(raw,dict) and raw.get("isPublic") is True)
+            authorized=bool(claims and claims.get("roomId")==row[0])
+            m=sanitize(row,allow_private=authorized)
+            if m and (room_code is None or m["isPublic"] or authorized):
+                result.append(m)
+            elif is_private and room_code and not authorized:
+                skipped+=1
+            elif not is_private and m is None:
+                skipped+=1
         except (TypeError,ValueError):skipped+=1
-    result.sort(key=lambda m:(m["status"]=="running",m["updatedAtUtc"],m["roomId"]),reverse=True)
-    return {"matches":result,"truncated":len(rows)>200,"invalidRows":skipped,"updatedAt":int(time.time())}
+    result.sort(key=lambda m:(m["updatedAtUtc"],m["roomId"]),reverse=True)
+    return {"matches":result,"truncated":len(rows)>200 if not room_code else False,"invalidRows":skipped,"updatedAt":int(time.time())}
 
-def allowed_camera(db,room,board,suffix):
+def allowed_camera(db,room,board,suffix,claims=None):
     with closing(connect(db)) as c:
         row=c.execute("SELECT id,status,version,state_json FROM matches WHERE id=? AND status='running'",(room,)).fetchone()
     if not row:return None
-    try:m=sanitize(row)
+    try:
+        raw=json.loads(row[3])
+        is_public=isinstance(raw,dict) and raw.get("isPublic") is True
+        authorized=bool(claims and claims.get("roomId")==room)
+        m=sanitize(row,allow_private=authorized)
     except (TypeError,ValueError):return None
-    if not m or not any(p["boardId"]==board for p in m["players"]):return None
+    if not m or (not is_public and not authorized) or not any(p["boardId"]==board for p in m["players"]):return None
     return f"room_{m['roomCode']}_{board}_{suffix}"
 
-def camera_route(db,path,method):
+def camera_route(db,path,method,claims=None):
     match=CAM.fullmatch(path)
     if not match:raise Rejected(404,"camera_not_found")
     room,board,suffix,tail=match.groups()
@@ -132,7 +184,7 @@ def camera_route(db,path,method):
              method in ("OPTIONS","POST") and tail=="whep" or
              method in ("PATCH","DELETE") and tail.startswith("whep/"))
     if not allowed:raise Rejected(405,"method_not_allowed")
-    cam=allowed_camera(db,room,board,suffix)
+    cam=allowed_camera(db,room,board,suffix,claims)
     if not cam:raise Rejected(403,"camera_not_authorized")
     return room,cam,tail
 
@@ -179,8 +231,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.close_connection=True
     def json(self,status,obj):
         self.send(status,json.dumps(obj,ensure_ascii=False,separators=(",",":")).encode("utf-8"),"application/json; charset=utf-8")
-    def proxy_camera(self,path,method):
-        room,cam,tail=camera_route(self.server.db,path,method)
+    def proxy_camera(self,path,method,claims=None):
+        room,cam,tail=camera_route(self.server.db,path,method,claims)
         if method in ("POST","PATCH","DELETE") and self.headers.get("Origin")!=ORIGIN:
             raise Rejected(403,"invalid_origin")
         if self.headers.get("Transfer-Encoding"):raise Rejected(400,"invalid_body")
@@ -219,15 +271,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.auth()
             u=urlsplit(self.path)
             if u.scheme or u.netloc or u.fragment:raise Rejected(400,"invalid_path")
+            claims=spectator_claims(self.headers.get("Cookie",""))
             if u.path.startswith(BASE+"/camera/"):
-                self.proxy_camera(u.path,method)
+                self.proxy_camera(u.path,method,claims)
             elif method=="GET" and not u.query:
                 if u.path in (BASE,BASE+"/"):
                     self.send(200,(ROOT/"live.html").read_bytes(),"text/html; charset=utf-8")
                 elif u.path==BASE+"/live.js":
                     self.send(200,(ROOT/"live.js").read_bytes(),"application/javascript; charset=utf-8")
                 elif u.path==BASE+"/api/matches":
-                    self.json(200,matches(self.server.db))
+                    query=parse_qs(u.query,keep_blank_values=True)
+                    room_codes=query.get("roomCode",[])
+                    if len(query)>1 or len(room_codes)>1:raise Rejected(400,"invalid_query")
+                    self.json(200,matches(self.server.db,room_codes[0] if room_codes else None,claims))
                 else:raise Rejected(404,"not_found")
             else:raise Rejected(404,"not_found")
         except Rejected as e:self.json(e.status,{"error":e.error})
@@ -246,6 +302,8 @@ def main():
     args=parser.parse_args()
     token=TOKEN.read_bytes().strip()
     if not re.fullmatch(b"[a-f0-9]{64}",token):raise SystemExit("Invalid proxy token")
+    if not JWT_KEY.is_file() or len(JWT_KEY.read_bytes())<32:
+        raise SystemExit("Missing or invalid /etc/dart-live/spectator-jwt.key")
     matches(args.db) # Fail at startup if the existing database is unreadable.
     server=http.server.ThreadingHTTPServer(("127.0.0.1",args.port),Handler)
     server.proxy_token=token
