@@ -138,14 +138,15 @@ def camera_route(db,path,method):
 
 def rewrite_location(location,room,cam):
     u=urlsplit(location)
-    # The upstream may return an absolute path or URL to its own WHEP session.
     path=u.path
     if not path.startswith("/"):
         if path.startswith("whep/"):path="/"+cam+"/"+path
         elif re.fullmatch(SESSION,path):path="/"+cam+"/whep/"+path
-    if u.query or u.fragment or not re.fullmatch(rf"/{re.escape(cam)}/whep/{SESSION}",path):
+    media=re.fullmatch(r"room_[A-Fa-f0-9]{8}_([A-Za-z0-9][A-Za-z0-9_-]{0,63})_(01|02)",cam)
+    if not media or u.query or u.fragment or not re.fullmatch(rf"/{re.escape(cam)}/whep/{SESSION}",path):
         raise Rejected(502,"invalid_media_location")
-    return BASE+"/camera/"+room+path
+    board,suffix=media.groups()
+    return BASE+"/camera/"+room+"/"+board+"/"+suffix+"/whep/"+path.rsplit("/",1)[1]
 
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version="DartLive"
