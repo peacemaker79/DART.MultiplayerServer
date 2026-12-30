@@ -1,7 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const base="/multiplayer/live";
-  const cameraBase="/multiplayer/cameras/view";
+  const cameraBase=base+"/camera";
 let games=[], selected=null, cards=new Map(), rendered=null, loading=false;
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 const dartLabel=d=>d.segment===0?"MISS":d.segment===25?(d.multiplier===2?"DB":"SB"):(["","S","D","T"][d.multiplier]+d.segment);
@@ -9,14 +9,14 @@ function statusText(m){return m.status==="running"?"Laufend":"Lobby";}
 function setText(node,text){if(node.textContent!==String(text))node.textContent=text;}
 function renderRooms(){
   const wrap=$("rooms"), running=games.filter(x=>x.status==="running").length;
-  setText($("count"),running+" laufend · "+(games.length-running)+" Lobby");
+  setText($("count"),running+" öffentliche Spiele laufen");
   // Preserve focused selection and avoid replacing identical list nodes every poll.
-  const signature=JSON.stringify(games.map(g=>[g.roomId,g.status,g.players.map(p=>p.name),g.firstToLegs,selected===g.roomId]));
+  const signature=JSON.stringify(games.map(g=>[g.roomId,g.players.map(p=>p.name),g.firstToLegs,selected===g.roomId]));
   if(wrap.dataset.signature===signature)return;wrap.dataset.signature=signature;
   wrap.replaceChildren();
   games.forEach(m=>{
     const b=el("button","room");b.type="button";b.setAttribute("aria-pressed",String(m.roomId===selected));
-    b.append(el("span","pill "+(m.status==="running"?"live":"wait"),statusText(m)),
+    b.append(el("span","pill live","Öffentlich · Live"),
       el("div","room-title",m.players.map(p=>p.name).join(" vs ")),
       el("span","room-bottom",m.players.length+" Spieler · First to "+m.firstToLegs));
     b.addEventListener("click",()=>{selected=m.roomId;renderRooms();renderGame();});
@@ -30,7 +30,7 @@ function cameraToggle(c,kind,button){
   if(active){active.remove();c.feeds.delete(kind);button.setAttribute("aria-pressed","false");return;}
   const wrapper=el("div","feed"),frame=el("iframe");frame.title=c.player.name+" – "+(kind==="playerCam"?"Spielerkamera":"Boardkamera");
   frame.allow="autoplay; fullscreen";frame.allowFullscreen=true;
-  frame.src=cameraBase+"/"+encodeURIComponent(path)+"/?autoplay=true&muted=true&controls=true&playsInline=true";
+  frame.src=cameraBase+"/"+encodeURIComponent(c.matchId)+"/"+encodeURIComponent(path)+"/?autoplay=true&muted=true&controls=true&playsInline=true";
   wrapper.append(frame,el("p","",kind==="playerCam"?"Spielerkamera":"Boardkamera"));
   c.feedArea.appendChild(wrapper);c.feeds.set(kind,wrapper);button.setAttribute("aria-pressed","true");
 }
