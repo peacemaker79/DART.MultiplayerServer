@@ -144,7 +144,7 @@ public bool IsActiveRoomMember(
                 Require(old.HostBoardId == board.Id && old.FirstToLegs == request.FirstToLegs &&
                     old.StartScore == request.StartScore && old.DoubleOut == request.DoubleOut &&
                     old.MaxPlayers == request.MaxPlayers && old.WaitForGameViews == request.WaitForGameViews &&
-                    old.Players[0].Name == name, "command_id_conflict");
+                    old.IsPublic == request.IsPublic && old.Players[0].Name == name, "command_id_conflict");
                 tx.Commit();
                 return old;
             }
@@ -157,7 +157,7 @@ public bool IsActiveRoomMember(
                 RoomId = request.CommandId, RoomCode = code, HostBoardId = board.Id,
                 FirstToLegs = request.FirstToLegs, Version = 1,
                 StartScore = request.StartScore, DoubleOut = request.DoubleOut, MaxPlayers = request.MaxPlayers,
-                WaitForGameViews = request.WaitForGameViews,
+                WaitForGameViews = request.WaitForGameViews, IsPublic = request.IsPublic,
                 UpdatedAtUtc = DateTimeOffset.UtcNow, LastAction = "created"
             };
             state.Players.Add(NewPlayer(board, name));
