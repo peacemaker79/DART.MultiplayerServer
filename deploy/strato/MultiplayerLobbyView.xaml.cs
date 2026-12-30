@@ -352,11 +352,16 @@ namespace DART_PROJEKT.Views
                 int startScore = int.Parse((string)StartScoreBox.SelectedItem);
                 bool doubleOut = DoubleOutBox.IsChecked == true;
                 bool isPublic = LobbyVisibilityBox.SelectedIndex == 0;
+                string spectatorPassword = isPublic ? null : SpectatorPasswordBox.Password;
+                bool allowAnonymousSpectators = !isPublic && AllowAnonymousSpectatorsBox.IsChecked == true;
+                if (!isPublic && (spectatorPassword.Length < 8 || spectatorPassword.Length > 128))
+                    throw new ArgumentException("Für private Matches muss das Zuschauerpasswort 8 bis 128 Zeichen lang sein.");
                 int maxPlayers = int.Parse((string)PlayerCountBox.SelectedItem);
-                // Reuse the same request if a response was lost.
+                // Reuse the same request if a response was lost; every payload field must match.
                 if (pendingCreate == null || pendingCreate.PlayerName != name || pendingCreate.FirstToLegs != legs ||
                     pendingCreate.StartScore != startScore || pendingCreate.DoubleOut != doubleOut || pendingCreate.IsPublic != isPublic ||
-                    pendingCreate.MaxPlayers != maxPlayers)
+                    pendingCreate.MaxPlayers != maxPlayers || pendingCreate.SpectatorPassword != spectatorPassword ||
+                    pendingCreate.AllowAnonymousSpectators != allowAnonymousSpectators)
                 {
                     pendingCreate = new CreateRoomRequest
                     {
@@ -366,6 +371,8 @@ namespace DART_PROJEKT.Views
                         StartScore = startScore,
                         DoubleOut = doubleOut,
                         IsPublic = isPublic,
+                        SpectatorPassword = spectatorPassword,
+                        AllowAnonymousSpectators = allowAnonymousSpectators,
                         MaxPlayers = maxPlayers,
                         WaitForGameViews = true
                     };
@@ -602,6 +609,18 @@ namespace DART_PROJEKT.Views
             if (active) Render();
         }
 
+        private void LobbyVisibilityBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            bool isPrivate = LobbyVisibilityBox.SelectedIndex == 1;
+            if (PrivateSpectatorOptions != null)
+                PrivateSpectatorOptions.Visibility = isPrivate ? Visibility.Visible : Visibility.Collapsed;
+            if (!isPrivate)
+            {
+                if (SpectatorPasswordBox != null) SpectatorPasswordBox.Password = "";
+                if (AllowAnonymousSpectatorsBox != null) AllowAnonymousSpectatorsBox.IsChecked = false;
+            }
+        }
+
         private void Back_Click(object sender, RoutedEventArgs e)
         {
             if (!busy && Frame != null && Frame.CanGoBack) Frame.GoBack();
@@ -635,6 +654,7 @@ namespace DART_PROJEKT.Views
             StartScoreBox.IsEnabled = free;
             DoubleOutBox.IsEnabled = free;
             LobbyVisibilityBox.IsEnabled = free;
+            PrivateSpectatorOptions.IsEnabled = free && LobbyVisibilityBox.SelectedIndex == 1;
             PlayerCountBox.IsEnabled = free;
             JoinButton.IsEnabled = free && RoomCodeBox.Text.Trim().Length == 8 && RoomCodeBox.Text.Trim().All(Uri.IsHexDigit);
             StartButton.IsEnabled = ready && !busy && state?.Status == "lobby" && players?.Count == (state.WaitForGameViews ? state.MaxPlayers : 2) &&
