@@ -82,7 +82,9 @@ def sanitize(row):
                         "playerCam":valid_id(p.get("playerCam")) if status=="running" else None,
                         "boardCam":valid_id(p.get("boardCam")) if status=="running" else None})
     updated=short(raw.get("updatedAtUtc"),48)
-    room_code=raw.get("roomCode")\n    if not isinstance(room_code,str) or not re.fullmatch(r"[0-9A-Fa-f]{8}",room_code):return None\n    return {"roomId":room,"roomCode":room_code.upper(),"status":status,"version":number(version,0,2**53-1),
+    room_code=raw.get("roomCode")
+    if not isinstance(room_code,str) or not re.fullmatch(r"[0-9A-Fa-f]{8}",room_code):return None
+    return {"roomId":room,"roomCode":room_code.upper(),"status":status,"version":number(version,0,2**53-1),
             "gameTypeId":"zeroone_501","startScore":number(raw.get("startScore"),501,501),
             "doubleOut":raw.get("doubleOut") is True,
             "firstToLegs":number(raw.get("firstToLegs"),1,9),
