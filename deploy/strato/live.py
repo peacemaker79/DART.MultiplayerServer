@@ -26,7 +26,7 @@ MAX_RESPONSE=2*1024*1024
 ID=r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
 ROOM=r"[0-9a-f]{32}"
 SESSION=r"[A-Za-z0-9_-]{1,128}"
-CAM=re.compile(rf"^{BASE}/camera/({ROOM})/({ID})/(|reader\.js|whep|whep/{SESSION})$")
+CAM=re.compile(rf"^{BASE}/camera/({ROOM})/({ID})/(01|02)(|reader\.js|whep|whep/{SESSION})$")
 ID_RE=re.compile(rf"^{ID}$")
 ROOM_RE=re.compile(rf"^{ROOM}$")
 
@@ -82,7 +82,7 @@ def sanitize(row):
                         "playerCam":valid_id(p.get("playerCam")) if status=="running" else None,
                         "boardCam":valid_id(p.get("boardCam")) if status=="running" else None})
     updated=short(raw.get("updatedAtUtc"),48)
-    return {"roomId":room,"status":status,"version":number(version,0,2**53-1),
+    room_code=raw.get("roomCode")\n    if not isinstance(room_code,str) or not re.fullmatch(r"[0-9A-Fa-f]{8}",room_code):return None\n    return {"roomId":room,"roomCode":room_code.upper(),"status":status,"version":number(version,0,2**53-1),
             "gameTypeId":"zeroone_501","startScore":number(raw.get("startScore"),501,501),
             "doubleOut":raw.get("doubleOut") is True,
             "firstToLegs":number(raw.get("firstToLegs"),1,9),
@@ -113,23 +113,25 @@ def matches(db):
     result.sort(key=lambda m:(m["status"]=="running",m["updatedAtUtc"],m["roomId"]),reverse=True)
     return {"matches":result,"truncated":len(rows)>200,"invalidRows":skipped,"updatedAt":int(time.time())}
 
-def allowed_camera(db,room,camera):
+def allowed_camera(db,room,board,suffix):
     with closing(connect(db)) as c:
         row=c.execute("SELECT id,status,version,state_json FROM matches WHERE id=? AND status='running'",(room,)).fetchone()
-    if not row:return False
+    if not row:return None
     try:m=sanitize(row)
-    except (TypeError,ValueError):return False
-    return bool(m and any(camera in (p["playerCam"],p["boardCam"]) for p in m["players"]))
+    except (TypeError,ValueError):return None
+    if not m or not any(p["boardId"]==board for p in m["players"]):return None
+    return f"room_{m['roomCode']}_{board}_{suffix}"
 
 def camera_route(db,path,method):
     match=CAM.fullmatch(path)
     if not match:raise Rejected(404,"camera_not_found")
-    room,cam,tail=match.groups()
+    room,board,suffix,tail=match.groups()
     allowed=(method=="GET" and tail in ("","reader.js") or
              method in ("OPTIONS","POST") and tail=="whep" or
              method in ("PATCH","DELETE") and tail.startswith("whep/"))
     if not allowed:raise Rejected(405,"method_not_allowed")
-    if not allowed_camera(db,room,cam):raise Rejected(403,"camera_not_authorized")
+    cam=allowed_camera(db,room,board,suffix)
+    if not cam:raise Rejected(403,"camera_not_authorized")
     return room,cam,tail
 
 def rewrite_location(location,room,cam):
