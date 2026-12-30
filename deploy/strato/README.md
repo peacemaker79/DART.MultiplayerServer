@@ -84,7 +84,7 @@ Bei einer Kamera ohne Bild:
 - Sind ICE-Kandidaten, UDP 8189 und ggf. TURN korrekt eingerichtet?
 - Unterstützt der Browser den verwendeten Codec? H.264 ohne B-Frames ist eine typische kompatible Konfiguration.
 
-Der gespeicherte Status "running" ist keine Bestätigung einer aktuellen Clientverbindung. Das Datum der letzten Spielaktion ist deshalb sichtbar. Wenn die Verbindung zur Datenbank/Seite abbricht, werden alte Spielstände ausdrücklich als möglicherweise veraltet markiert. Beendet der Server ein Match, verschwindet es beim nächsten Poll; die eingebetteten Frames werden entfernt. Der Viewer zählt nicht als Multiplayer-Client, da er keinen SignalR-Hub verwendet. Bei V1 wird mangels Rundenfeld „Runde –“ angezeigt.
+Der gespeicherte Status "running" ist keine Bestätigung einer aktuellen Clientverbindung. Das Datum der letzten Spielaktion ist deshalb sichtbar. Wenn die Verbindung zur Datenbank/Seite abbricht, werden alte Spielstände ausdrücklich als möglicherweise veraltet markiert. Beendete öffentliche Matches verschwinden aus der Liste. Ein privates Match bleibt über seinen RoomCode bis zu zwei Stunden nach Abschluss abrufbar; Kameras werden nach Matchende nicht mehr freigegeben. Der Viewer zählt nicht als Multiplayer-Client, da er keinen SignalR-Hub verwendet. Bei V1 wird mangels Rundenfeld „Runde –“ angezeigt.
 
 ## 4. Privater Zuschauerzugriff
 Beim Erstellen eines privaten Matches legt der Host ein separates Match-Passwort fest und kann anonymes Zuschauen freigeben. Zuschauer geben RoomCode und Match-Passwort auf der Live-Seite ein. Ist anonymes Zuschauen deaktiviert, wird zusätzlich ein aktiviertes NDE-Konto verlangt; die Automaten-ID spielt dabei keine Rolle. Auch bei anonymem Zuschauen bleibt das Match-Passwort erforderlich.
